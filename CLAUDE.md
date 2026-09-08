@@ -23,9 +23,24 @@ This is a Helm chart repository for MailDev, an SMTP server and web interface fo
 
 ## Development Commands
 
-### Linting and Testing Charts
+### Quick Validation (No Cluster Required)
 
-**Lint all charts:**
+**Lint chart for syntax errors:**
+```bash
+helm lint charts/maildev
+```
+
+**Render templates locally to verify output:**
+```bash
+helm template my-release charts/maildev
+helm template my-release charts/maildev -f charts/maildev/values.yaml
+```
+
+Use `-f` to test with custom values or `--debug` to see the parsed YAML with comments.
+
+### Full Linting and Testing via chart-testing
+
+**Lint all charts (more thorough than `helm lint`):**
 ```bash
 ct lint --config ct.yaml
 ```
@@ -44,17 +59,39 @@ ct install --config ct.yaml
 ### Prerequisites for Local Testing
 
 - **Helm** (v3.16.2+ as used in CI)
-- **chart-testing** (Python-based tool)
-- **Kubernetes cluster** (for `ct install` tests)
+- **chart-testing** (Python-based tool, for `ct` commands)
+- **Kubernetes cluster** (only for `ct install` tests; not needed for template validation)
 
 Install chart-testing: https://github.com/helm/chart-testing
+
+### Common Workflow
+
+1. Edit `values.yaml` or template files in `charts/maildev/templates/`
+2. Run `helm lint charts/maildev` to check for errors
+3. Run `helm template my-release charts/maildev` to preview rendered manifests
+4. Run `ct lint --config ct.yaml` for automated linting
+5. Create a PR; CI will lint and test (requires a Kubernetes cluster in Actions)
+
+## Understanding the Chart Structure
+
+The chart is organized as a single application chart. Key template patterns:
+
+- **`_helpers.tpl`** — Shared template helpers (labels, selector labels, full name generation)
+- **`deployment.yaml`** — Primary workload; builds container command with flags derived from values
+- **`service-*.yaml`** — Two services: SMTP (port 1025) and web UI (port 1080)
+- **`cm-auto-relay-rules.yaml`** — Generated only when auto-relay is enabled; renders `values.outgoingRelay.autoRelay.rules` as JSON
+
+**Template Flow:** Most configuration flows through the Deployment's container args. The chart constructs MailDev CLI flags from `values.yaml` entries (e.g., `ports.smtp` → `--smtp-port 1025`, `web.user` → `--web-user`).
 
 ## Chart Configuration Notes
 
 The MailDev chart models the following major configurations:
 
 1. **Image** — Repository, tag, and pull policy (defaults to maildev/maildev at Chart.appVersion)
-2. **Ports** — SMTP (1025) and web UI (1080) ports are configurable
+2. **Ports** — Container and service ports are independently configurable:
+   - **Container ports** (`ports.smtp`, `ports.web`) — What the pod listens on (must be non-privileged >1024 if running as non-root)
+   - **Service ports** (`ports.smtpService`, `ports.webService`, optional) — What the Kubernetes service exposes; defaults to container port if not specified
+   - Example: Set `ports.smtp: 1025` and `ports.smtpService: 25` to allow non-root pod while exposing standard SMTP port
 3. **Outgoing Relay** — Can relay emails to an external SMTP server with auto-relay rules
 4. **Web Interface** — Can be disabled; supports basic auth via user/pass
 5. **HTTPS** — Can be enabled with custom key and cert
@@ -72,3 +109,10 @@ Chart releases are automated:
    - Publishes to GitHub Pages
 
 To release a new version, bump `version:` in `charts/maildev/Chart.yaml`.
+
+## MailDev-Specific Notes
+
+- **Health check endpoint** — MailDev serves `/healthz` on the web port (1080 by default). Do not change probe paths without verifying MailDev's behavior.
+- **Auto-relay rules** — The `autoRelay.rules` array renders as a JSON object in `auto-relay-rules.json`. MailDev expects keys to be email patterns (e.g., `"*"` for all).
+- **Environment variables** — MailDev flags can also be set via env vars (e.g., `MAILDEV_HTTPS`, `MAILDEV_OUTGOING_HOST`). Use `extraEnv` for unmapped settings.
+- **CLI flag mapping** — The chart deliberately constructs CLI flags rather than relying solely on env vars to follow MailDev's documented interface. If a new MailDev flag is added, extend the Deployment template and add a values entry.

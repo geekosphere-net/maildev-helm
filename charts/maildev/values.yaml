@@ -53,10 +53,17 @@ incoming: {}
   # pass:
 
 ports:
-  # MAILDEV_SMTP_PORT
+  # Container port for SMTP listener (MAILDEV_SMTP_PORT).
+  # This is the port the pod listens on; must be non-privileged (>1024) if running as non-root.
   smtp: 1025
-  # MAILDEV_WEB_PORT
+  # Service port for SMTP (optional). If not specified, defaults to ports.smtp.
+  # Use this to expose the SMTP service on a different port than the container listens on.
+  # For example, set to 25 to expose standard SMTP while container listens on 1025 (non-root).
+  # smtpService: 25
+  # Container port for web UI (MAILDEV_WEB_PORT).
   web: 1080
+  # Service port for web UI (optional). If not specified, defaults to ports.web.
+  # webService: 1080
 
 # MAILDEV_HTTPS - Enable TLS for the web interface
 https:

@@ -8,8 +8,8 @@ metadata:
 spec:
   type: {{ .Values.service.type }}
   ports:
-    - name: web-{{ .Values.ports.web }}-tcp
-      port: {{ .Values.ports.web }}
+    - name: web-{{ .Values.ports.webService | default .Values.ports.web }}-tcp
+      port: {{ .Values.ports.webService | default .Values.ports.web }}
       protocol: TCP
       targetPort: {{ .Values.ports.web }}
   selector:
